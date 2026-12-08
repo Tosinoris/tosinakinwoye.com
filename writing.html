@@ -128,6 +128,11 @@ body.light img.sec-img,body.light img.si{border-color:rgba(0,0,0,0.1)}
 
 <!-- Article Index -->
 <section class="article-index" id="articleIndex">
+  <a class="article-card" onclick="showArticle('physics-aware-video')">
+    <div class="ac-meta">December 2026 · AI Research · Production Diary</div>
+    <div class="ac-title">Physics-Aware Video Generation with Multi-Agent Planning</div>
+    <div class="ac-desc">A five-layer pipeline that plans, builds, generates, scores, and refines video against physics ground truth, and what the 0.7525 result means.</div>
+  </a>
   <a class="article-card" onclick="showArticle('vex-snippets')">
     <div class="ac-meta">January 2017 · VEX · Production Diary</div>
     <div class="ac-title">Houdini VEX Snippets</div>
@@ -735,6 +740,37 @@ f@targetdamping = fit(f@f_uv, 0, 1, chf("min_targetdamping"), chf("max_targetdam
 merge 2: debris -&gt; ground plane : collide relationship = mutual
 merge 3: merge1 -&gt; merge2 : collide relationship = No change</pre>
 
+  </div>
+</section>
+
+<!-- ═════════════════════════════════════════════════
+     ARTICLE: PHYSICS-AWARE VIDEO GENERATION
+     ═════════════════════════════════════════════════ -->
+<section class="article-section" id="physics-aware-video">
+  <button class="back-btn" onclick="showIndex()">All articles</button>
+  <span class="label">Production Diary · AI Research</span>
+  <h2 class="article-title">Physics-Aware Video Generation with Multi-Agent Planning</h2>
+  <div class="article-date">December 8, 2026</div>
+  <div class="article-body">
+    <p>Most video models can make a shot that looks right for a few frames and still get the physics wrong. Objects slide, drift, or pass through things they should collide with. For anyone coming from production, that is the line between a nice demo and something you can actually use. A clip that breaks physics breaks the shot, and no amount of pretty lighting saves it.</p>
+
+    <p>My MSc dissertation asked a simple question: what happens if the video model is given a scene that already knows the physics, and then gets scored on how well it respects it? The answer turned into a five layer pipeline that runs the whole loop on its own, from a text description to a scored video, with no human in the loop.</p>
+
+    <p>The first layer is planning. Three agents built on GPT-4o-mini take the job apart: a Director sets the overall intent, a Storyboard breaks it into shots, and a Cinematographer locks the camera language. They hand data to each other through strict Pydantic schemas, so nothing arrives half formed. The point of splitting the planning this way is that a single prompt cannot carry intent, staging, and camera work at once. Each agent owns one job and does it properly.</p>
+
+    <p>The second layer is scene construction, and this is where the Houdini side lives. Houdini 21.0 builds the 3D scene procedurally and produces the ground truth the rest of the pipeline is judged against: depth maps, collision geometry, segmentation data, and the true object trajectories. The pipeline drives Houdini through a hython subprocess bridge, which also solved a practical headache, since the pipeline runs Python 3.11 while the Houdini bridge needs Python 3.9.</p>
+
+    <p>The third layer generates the video. The backbone is Wan2.1 I2V 14B, a diffusion transformer using flow matching, run in inference only with no fine-tuning. Each run renders at 624 by 352, 25 frames at 8fps, 30 inference steps, and takes about 90 minutes on a Quadro RTX 5000. That was not the first choice. Stable Video Diffusion was the original backbone and was replaced, because it only conditions on an image and falls apart on out of distribution physics. The depth maps from Houdini are logged but the depth conditioning itself is not switched on yet. That is deliberate future work, not an oversight.</p>
+
+    <p>The fourth layer is where the pipeline earns its keep: feedback and refinement. Six weighted algorithmic metrics score every run. First frame similarity (SSIM and PSNR) carries 0.10, reference sequence similarity 0.22, temporal consistency through optical flow warp error 0.16, edge and structure consistency through Canny IoU and F1 0.16, motion alignment 0.16, and trajectory alignment against the Houdini centroid path 0.20. The loop then adjusts a single parameter at a time, guidance scale or seed, and stops early once the weighted score crosses the 0.75 convergence threshold.</p>
+
+    <p>The fifth layer is evaluation: a nine run matrix of three scenes and three configs. Scene 1 is straight linear motion, Scene 2 is curved motion built from per-frame sine arc keyframes, and Scene 3 is collision motion with wall geometry and an impact reversal. Config A is the baseline (guidance 5.0, seed 21), Config B is refined auto (guidance 6.0, seed 33), and Config C is refined conservative (guidance 4.0, seed 44).</p>
+
+    <p>The headline result is Scene 3 on Config B, which reached a weighted overall score of 0.7525 on iteration 3 and crossed the threshold. Trajectory alignment was the persistent weak point across all three scenes. That is the honest finding, and it is also the most useful one, because it tells me exactly where the next version needs to go: the model can hold a shape and a look, but it still struggles to hold a path through space and time.</p>
+
+    <p>Two things matter to me about how the evaluation was done. First, it is entirely algorithmic. No VLM was used for evaluation. VLM-based semantic evaluation is listed as future work, and I want the record straight on that, because the point of the system is that physics can be measured, not just eyeballed. Second, the whole thing runs closed loop. The pipeline plans, builds, generates, scores, and refines without a human touching it between runs.</p>
+
+    <p>What comes next is clear from the results: switch on the depth conditioning from the Houdini maps, add the VLM semantic layer, and attack trajectory alignment directly. If those land, the gap between a generated clip and a production usable shot gets a lot smaller. That is the whole bet.</p>
   </div>
 </section>
 
